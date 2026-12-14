@@ -9,3 +9,4 @@ ncnn                 # optional faster YOLO format on ARM
 opencv-python-headless
 numpy
 pillow
+onnx
