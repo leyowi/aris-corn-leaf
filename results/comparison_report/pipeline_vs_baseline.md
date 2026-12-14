@@ -1,6 +1,6 @@
 # ARIS - 3-stage pipeline vs single-stage baseline (end to end)
 
-**Evaluated:** 2026-10-19 12:21
+**Evaluated:** 2026-12-14 22:22
 **Test set:** 38 raw field photos, 55 labeled leaves
 **Pipeline:** leaf_detect v1 (gate) -> leaf_segment v1-6 -> mobilenet_v2_v1_wide_s123
 **Baseline:** baseline_seg v1 (YOLOv8n-seg, 4 disease classes)
@@ -10,8 +10,8 @@
 
 | System | Precision | Recall | F1 | mAP@50 | mAP@50-95 | Leaves found | Correct (of found) | Found AND correct | ms / image |
 |---|---|---|---|---|---|---|---|---|---|
-| 3-stage pipeline | 0.5191 | 0.5707 | 0.5363 | 0.5044 | 0.4607 | 0.8364 | 0.6304 | 0.5273 | 42.4 |
-| Single-stage baseline | 0.5937 | 0.5562 | 0.5728 | 0.5319 | 0.4548 | 0.7636 | 0.6905 | 0.5273 | 13.3 |
+| 3-stage pipeline | 0.5191 | 0.5707 | 0.5363 | 0.5044 | 0.4607 | 0.8364 | 0.6304 | 0.5273 | 44.8 |
+| Single-stage baseline | 0.5937 | 0.5562 | 0.5728 | 0.5319 | 0.4548 | 0.7636 | 0.6905 | 0.5273 | 12.9 |
 
 ## Per class - 3-stage pipeline
 
