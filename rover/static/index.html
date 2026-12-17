@@ -46,6 +46,8 @@
   #missionBtn.running { background: var(--amber); color: #111; border-color: var(--amber); }
   .muted { color: var(--muted); font-size: 12px; }
   .grow { flex: 1; }
+  .helpbtn { padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+  .next { margin-top: 8px; padding: 8px 10px; border-left: 4px solid var(--amber); background: #2a2618; border-radius: 6px; font-size: 14px; }
   .link { color: var(--blue); text-decoration: none; font-size: 14px; margin-right: 8px; }
   input[type=number] { background: #26302c; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
   .rover-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--blue);
@@ -55,8 +57,22 @@
 <body>
 <header>
   <h1>ARIS <small>corn leaf disease rover</small></h1>
-  <span><a href="/results" class="link">Results ›</a> <span id="clock" class="muted"></span></span>
+  <span><button id="helpBtn" class="helpbtn">? Help</button> <a href="/results" class="link">Results ›</a></span>
 </header>
+
+<div id="help" class="panel" style="display:none;margin-top:0;margin-bottom:8px">
+  <b>How to use ARIS</b>
+  <ol style="padding-left:20px;margin:8px 0;line-height:1.5">
+    <li><b>Start mission.</b> Every photo and the GPS path are saved in this mission.</li>
+    <li><b>Take photos:</b> drive with the arrows and tap <b>📷 Photo</b>, or tap <b>Auto patrol</b>
+        (the robot drives, stops, takes a photo, and repeats by itself).</li>
+    <li><b>End mission</b> when you are done. The AI only starts after the mission ends.</li>
+    <li>Wait for <b>"AI analysis done"</b>, then open <b>Results</b>: the map, the photos with the leaves marked, and the CSV file.</li>
+  </ol>
+  <div class="muted">Hold an arrow to drive; letting go stops the robot. The red STOP button, or any arrow, also stops an auto patrol.
+  GPS works outdoors only. Without internet the map has no streets, but the path and the results still show.</div>
+  <button id="helpClose" style="margin-top:8px">Got it</button>
+</div>
 
 <div class="chips">
   <span id="cLink" class="chip bad">Link <b>…</b></span>
@@ -78,6 +94,7 @@
     <button id="missionBtn" class="grow">Start mission</button>
     <button id="captureBtn">📷 Photo</button>
   </div>
+  <div id="nextStep" class="next"></div>
   <div id="missionInfo" class="muted" style="margin-top:6px">No mission running.</div>
   <div id="analysisInfo" class="muted" style="margin-top:4px"></div>
   <div class="row">
@@ -228,6 +245,16 @@ function render(s) {
   else if (a.state === "error") ai.textContent = `AI analysis error: ${a.error}`;
   else ai.textContent = "";
 
+  // next step hint
+  let next;
+  if (s.mission_id && s.mode === "AUTO") next = "Auto patrol is running. Wait until it finishes, or press STOP.";
+  else if (s.mission_id && s.captures === 0) next = "Next: drive and tap <b>📷 Photo</b>, or tap <b>Auto patrol</b>.";
+  else if (s.mission_id) next = `${s.captures} photo${s.captures > 1 ? "s" : ""} saved. When you are done, tap <b>End mission</b>. The AI analyzes the photos after the mission ends.`;
+  else if (a.state === "analyzing" || a.state === "loading models") next = "The AI is analyzing the photos. Results will be ready in a moment.";
+  else if (a.state === "done") next = `Results are ready. <a class="link" href="/results?m=${a.mission_id}">Open results ›</a> or tap <b>Start mission</b> for a new one.`;
+  else next = "Next: tap <b>Start mission</b>, or tap <b>Auto patrol</b> (it starts a mission for you).";
+  document.getElementById("nextStep").innerHTML = next;
+
   // mode
   document.getElementById("mManual").classList.toggle("active", s.mode === "MANUAL");
   document.getElementById("mAuto").classList.toggle("active", s.mode === "AUTO");
@@ -332,7 +359,15 @@ document.addEventListener("keyup", (e) => { if (keyDir[e.code]) stopHold(); });
 
 document.getElementById("stopBtn").onclick = () => { stopHold(); send({ type: "stop" }); if (navigator.vibrate) navigator.vibrate([40, 40, 40]); };
 
-setInterval(() => document.getElementById("clock").textContent = new Date().toLocaleTimeString(), 1000);
+// help panel: shown automatically on the first visit
+const helpEl = document.getElementById("help");
+function showHelp(on) { helpEl.style.display = on ? "block" : "none"; }
+document.getElementById("helpBtn").onclick = () => showHelp(helpEl.style.display === "none");
+document.getElementById("helpClose").onclick = () => {
+  showHelp(false);
+  try { localStorage.setItem("arisHelpSeen", "1"); } catch (e) {}
+};
+try { if (!localStorage.getItem("arisHelpSeen")) showHelp(true); } catch (e) {}
 connect();
 </script>
 </body>
