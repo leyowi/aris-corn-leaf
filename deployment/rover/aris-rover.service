@@ -1,0 +1,16 @@
+[Unit]
+Description=ARIS rover web server (dashboard, control, AI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aris
+Group=aris
+WorkingDirectory=/home/aris/ARIS-CORN
+EnvironmentFile=/home/aris/ARIS-CORN/rover.env
+ExecStart=/home/aris/ARIS-CORN/venv-pi5/bin/uvicorn rover.server:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

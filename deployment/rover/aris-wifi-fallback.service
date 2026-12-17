@@ -1,0 +1,11 @@
+[Unit]
+Description=ARIS: start the ARIS-Rover hotspot if no known Wi-Fi is found
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/aris/ARIS-CORN/deployment/rover/wifi_fallback.sh
+
+[Install]
+WantedBy=multi-user.target

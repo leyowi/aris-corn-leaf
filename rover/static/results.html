@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARIS Results</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+  :root { --bg:#0f1412; --panel:#1a211e; --line:#2c3632; --text:#e8efe9; --muted:#93a39a;
+          --green:#3fb96b; --amber:#e0a23a; --red:#e0483e; --blue:#4a90d9; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1100px; padding: 10px; background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  a { color: var(--blue); text-decoration: none; }
+  select, button { font: inherit; color: var(--text); background: #26302c; border: 1px solid var(--line);
+                   border-radius: 8px; padding: 8px 10px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .card .n { font-size: 26px; font-weight: 700; }
+  #map { height: 45vh; min-height: 260px; border-radius: 12px; border: 1px solid var(--line); background: #20302a; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
+  .photo { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; }
+  .photo img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #111; }
+  .photo div { padding: 8px; font-size: 13px; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 12px; margin: 2px 2px 0 0; color: #111; }
+  .legend span { margin-right: 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center;
+            justify-content: center; flex-direction: column; z-index: 2000; padding: 10px; }
+  #viewer img { max-width: 100%; max-height: 85vh; }
+  #viewer .muted { margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ARIS results</h1>
+  <span><a href="/">‹ Controller</a></span>
+</header>
+
+<div class="row" style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+  <select id="missionSel" style="flex:1;min-width:220px"></select>
+  <a id="csvBtn" href="#"><button>Download CSV</button></a>
+  <button id="redoBtn">Analyze again</button>
+</div>
+<div id="info" class="muted" style="margin-top:6px"></div>
+
+<div class="cards" id="cards"></div>
+<div class="legend muted" id="legend"></div>
+<div id="map" style="margin-top:6px"></div>
+<div class="grid" id="photos"></div>
+
+<div id="viewer"><img id="vImg" alt=""><div id="vTxt" class="muted"></div><div class="muted">tap to close</div></div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+const NAMES = { "healthy": "Healthy", "corn-rust": "Common rust", "gray-leaf-spot": "Gray leaf spot",
+                "northern-corn-leaf-blight": "Northern leaf blight" };
+const COLORS = { "healthy": "#3cb950", "corn-rust": "#e66e28", "gray-leaf-spot": "#c8c8c8",
+                 "northern-corn-leaf-blight": "#dc3232", "none": "#6b7a73" };
+
+const map = L.map("map").setView([14.5979, 121.0108], 18);
+L.tileLayer("/tiles/{z}/{x}/{y}.png", { maxZoom: 20, maxNativeZoom: 19,
+  attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+
+document.getElementById("legend").innerHTML = Object.keys(NAMES).concat(["none"]).map(k =>
+  `<span><i class="dot" style="background:${COLORS[k]}"></i>${NAMES[k] || "No leaf found"}</span>`).join("");
+
+// the worst finding decides the marker color
+function mainClass(counts) {
+  for (const k of ["northern-corn-leaf-blight", "gray-leaf-spot", "corn-rust", "healthy"])
+    if (counts[k]) return k;
+  return "none";
+}
+
+let refreshTimer = null;
+
+async function loadMissions() {
+  const missions = await (await fetch("/api/missions")).json();
+  const sel = document.getElementById("missionSel");
+  sel.innerHTML = missions.map(m =>
+    `<option value="${m.id}">#${m.id} ${m.name} (${m.n_captures} photos, ${m.status})</option>`).join("");
+  const want = new URLSearchParams(location.search).get("m");
+  if (want && missions.some(m => String(m.id) === want)) sel.value = want;
+  if (missions.length) loadResults(sel.value);
+  else document.getElementById("info").textContent = "No missions yet. Start one from the controller.";
+}
+
+async function loadResults(id) {
+  clearTimeout(refreshTimer);
+  const r = await (await fetch(`/api/missions/${id}/results`)).json();
+  const m = r.mission;
+  document.getElementById("csvBtn").href = `/api/missions/${id}/export.csv`;
+
+  const a = r.analysis || {};
+  let info = `Started ${m.started_at.replace("T", " ")}` + (m.ended_at ? `, ended ${m.ended_at.slice(11)}` : "");
+  if (m.status === "running") info += ". Mission still running.";
+  if (m.status === "analyzing") info += `. AI analysis: ${a.mission_id == id ? a.done + "/" + a.total : "waiting"}…`;
+  if (m.status === "ended") info += ". Not analyzed yet.";
+  document.getElementById("info").textContent = info;
+  if (m.status === "analyzing" || m.status === "running") refreshTimer = setTimeout(() => loadResults(id), 2000);
+
+  // summary cards
+  const t = r.totals || {};
+  const leaves = Object.values(t).reduce((x, y) => x + y, 0);
+  const diseased = leaves - (t["healthy"] || 0);
+  const cards = [
+    ["Photos", r.captures.length, ""], ["Leaves found", leaves, ""],
+    ["Diseased leaves", diseased, leaves ? `${Math.round(100 * diseased / leaves)}%` : ""],
+    ...Object.keys(NAMES).map(k => [NAMES[k], t[k] || 0, ""])];
+  document.getElementById("cards").innerHTML = cards.map(([l, n, x]) =>
+    `<div class="card"><div class="muted">${l}</div><div class="n">${n} <span class="muted">${x}</span></div></div>`).join("");
+
+  // map
+  layer.clearLayers();
+  const bounds = [];
+  if (r.track.length) {
+    const line = r.track.map(p => [p.lat, p.lon]);
+    L.polyline(line, { color: "#e0a23a", weight: 3, opacity: .8 }).addTo(layer);
+    bounds.push(...line);
+  }
+  r.captures.forEach((c, i) => {
+    if (!c.lat) return;
+    const k = c.analyzed ? mainClass(c.counts) : "none";
+    const mk = L.circleMarker([c.lat, c.lon], { radius: 9, color: "#fff", weight: 2,
+      fillColor: COLORS[k], fillOpacity: 1 }).addTo(layer);
+    mk.bindPopup(`<b>Photo ${i + 1}</b><br>${summary(c)}<br><img src="${c.annotated_url || c.photo_url}" style="width:200px;margin-top:4px">`);
+    bounds.push([c.lat, c.lon]);
+  });
+  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 19 });
+
+  // photos
+  document.getElementById("photos").innerHTML = r.captures.map((c, i) => `
+    <div class="photo" data-src="${c.annotated_url || c.photo_url}" data-txt="Photo ${i + 1}, ${c.ts.slice(11)}: ${summary(c).replace(/<[^>]+>/g, " ")}">
+      <img loading="lazy" src="${c.annotated_url || c.photo_url}" alt="">
+      <div><b>Photo ${i + 1}</b> <span class="muted">${c.ts.slice(11)} ${c.lat ? "" : "· no GPS"}</span><br>${summary(c)}</div>
+    </div>`).join("") || `<p class="muted">No photos in this mission.</p>`;
+  document.querySelectorAll(".photo").forEach(el => el.onclick = () => {
+    document.getElementById("vImg").src = el.dataset.src;
+    document.getElementById("vTxt").textContent = el.dataset.txt;
+    document.getElementById("viewer").style.display = "flex";
+  });
+}
+
+function summary(c) {
+  if (!c.analyzed) return `<span class="muted">not analyzed</span>`;
+  const keys = Object.keys(c.counts);
+  if (!keys.length) return `<span class="muted">no corn leaf found</span>`;
+  return keys.map(k => `<span class="tag" style="background:${COLORS[k]}">${NAMES[k] || k} ×${c.counts[k]}</span>`).join("");
+}
+
+document.getElementById("viewer").onclick = () => document.getElementById("viewer").style.display = "none";
+document.getElementById("missionSel").onchange = (e) => {
+  history.replaceState(null, "", `?m=${e.target.value}`);
+  loadResults(e.target.value);
+};
+document.getElementById("redoBtn").onclick = async () => {
+  const id = document.getElementById("missionSel").value;
+  const res = await fetch(`/api/missions/${id}/analyze`, { method: "POST" });
+  if (!res.ok) alert((await res.json()).detail);
+  else loadResults(id);
+};
+loadMissions();
+</script>
+</body>
+</html>

@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ARIS Rover</title>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<style>
+  :root {
+    --bg: #0f1412; --panel: #1a211e; --line: #2c3632; --text: #e8efe9; --muted: #93a39a;
+    --green: #3fb96b; --amber: #e0a23a; --red: #e0483e; --blue: #4a90d9;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { max-width: 720px; margin: 0 auto; padding: 10px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: 1px; }
+  h1 small { color: var(--muted); font-weight: 400; font-size: 12px; letter-spacing: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip { padding: 4px 9px; border-radius: 999px; font-size: 12px; background: var(--panel);
+    border: 1px solid var(--line); white-space: nowrap; }
+  .chip b { font-weight: 600; }
+  .ok   { border-color: var(--green); color: var(--green); }
+  .warn { border-color: var(--amber); color: var(--amber); }
+  .bad  { border-color: var(--red);   color: var(--red); }
+  #map { height: 38vh; min-height: 220px; border-radius: 12px; border: 1px solid var(--line);
+    background: #20302a; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-top: 10px; }
+  button { font: inherit; color: var(--text); background: #26302c; border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  button:disabled { opacity: .4; }
+  .seg { display: flex; flex: 1; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; }
+  .seg button.active { background: var(--blue); color: #fff; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px auto 0; max-width: 330px;
+    touch-action: none; }
+  .pad button { height: 78px; font-size: 30px; touch-action: none; }
+  .pad button.held { background: var(--blue); }
+  .pad .blank { visibility: hidden; }
+  .pad .mid { font-size: 14px; color: var(--muted); }
+  input[type=range] { flex: 1; accent-color: var(--blue); }
+  #stopBtn { width: 100%; margin-top: 12px; padding: 18px; font-size: 22px; font-weight: 700;
+    background: var(--red); border-color: var(--red); color: #fff; letter-spacing: 2px; }
+  #missionBtn.running { background: var(--amber); color: #111; border-color: var(--amber); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .grow { flex: 1; }
+  .link { color: var(--blue); text-decoration: none; font-size: 14px; margin-right: 8px; }
+  input[type=number] { background: #26302c; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+  .rover-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--blue);
+    border: 3px solid #fff; box-shadow: 0 0 0 2px var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ARIS <small>corn leaf disease rover</small></h1>
+  <span><a href="/results" class="link">Results ›</a> <span id="clock" class="muted"></span></span>
+</header>
+
+<div class="chips">
+  <span id="cLink" class="chip bad">Link <b>…</b></span>
+  <span id="cState" class="chip">Robot <b>…</b></span>
+  <span id="cGps" class="chip">GPS <b>…</b></span>
+  <span id="cDist" class="chip">Obstacle <b>…</b></span>
+  <span id="cLux" class="chip">Light <b>…</b></span>
+  <span id="cCam" class="chip">Camera <b>…</b></span>
+</div>
+
+<div id="map"></div>
+<div class="row">
+  <span id="coords" class="muted grow">no position yet</span>
+  <label class="muted"><input type="checkbox" id="follow" checked> follow</label>
+</div>
+
+<div class="panel">
+  <div class="row" style="margin-top:0">
+    <button id="missionBtn" class="grow">Start mission</button>
+    <button id="captureBtn">📷 Photo</button>
+  </div>
+  <div id="missionInfo" class="muted" style="margin-top:6px">No mission running.</div>
+  <div id="analysisInfo" class="muted" style="margin-top:4px"></div>
+  <div class="row">
+    <label class="muted"><input type="checkbox" id="previewOn"> camera view</label>
+  </div>
+  <img id="preview" alt="camera" style="display:none;width:100%;margin-top:8px;border-radius:10px;border:1px solid var(--line)">
+</div>
+
+<div class="panel">
+  <div class="row" style="margin-top:0">
+    <div class="seg">
+      <button id="mManual" class="active">Manual</button>
+      <button id="mAuto">Auto patrol</button>
+    </div>
+  </div>
+
+  <div id="patrolBox" class="muted" style="margin-top:10px">
+    Photos <input type="number" id="pStops" min="1" max="100" value="10" style="width:56px">
+    Drive <input type="number" id="pDrive" min="1" max="20" step="0.5" value="3" style="width:56px"> s between photos
+    <div id="patrolInfo" style="margin-top:6px"></div>
+  </div>
+
+  <div class="pad" id="pad">
+    <button class="blank"></button>
+    <button data-dir="fwd">▲</button>
+    <button class="blank"></button>
+    <button data-dir="left">◀</button>
+    <button class="mid" disabled>hold</button>
+    <button data-dir="right">▶</button>
+    <button class="blank"></button>
+    <button data-dir="back">▼</button>
+    <button class="blank"></button>
+  </div>
+
+  <div class="row">
+    <span class="muted">Speed</span>
+    <input type="range" id="speed" min="60" max="255" step="5" value="150">
+    <span id="speedVal" class="muted" style="width:32px;text-align:right">150</span>
+  </div>
+</div>
+
+<button id="stopBtn">STOP</button>
+<p class="muted">Hold an arrow to drive. Releasing it, closing this page or losing Wi-Fi stops the rover. Auto patrol drives forward, stops, takes a photo, and repeats. Any arrow or STOP cancels it.</p>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+// ---------------- map ----------------
+const map = L.map("map", { zoomControl: true }).setView([14.5979, 121.0108], 18);
+// Tiles come through the Pi, which keeps a copy, so places seen once work offline.
+L.tileLayer("/tiles/{z}/{x}/{y}.png", {
+  maxZoom: 20, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+}).addTo(map);
+
+const roverIcon = L.divIcon({ className: "", html: '<div class="rover-dot"></div>', iconSize: [18, 18] });
+const rover = L.marker([0, 0], { icon: roverIcon });
+const track = L.polyline([], { color: "#e0a23a", weight: 4 }).addTo(map);
+let roverShown = false;
+
+// ---------------- websocket ----------------
+let ws = null;
+let currentMission = null;
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "status") render(msg);
+  };
+  ws.onclose = () => { setChip("cLink", "Server", "OFFLINE", "bad"); setTimeout(connect, 1000); };
+}
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+// ---------------- status ----------------
+function setChip(id, label, value, cls) {
+  const el = document.getElementById(id);
+  el.className = "chip " + (cls || "");
+  el.innerHTML = `${label} <b>${value}</b>`;
+}
+
+function render(s) {
+  const t = s.telemetry || {};
+  setChip("cLink", "Link", s.link_ok ? `OK (${s.link})` : `NO LINK (${s.link})`, s.link_ok ? "ok" : "bad");
+
+  // ESP32 states: AUTO = following the Pi's commands, FAILSAFE = no commands,
+  // AVOID = obstacle reflex, ESTOP = emergency button pressed
+  const raw = t.estop ? "ESTOP" : (t.state || "");
+  const label = { AUTO: "READY", FAILSAFE: "NO COMMANDS", AVOID: "AVOIDING", ESTOP: "E-STOP" }[raw] || "…";
+  const stCls = { AUTO: "ok", FAILSAFE: "warn", AVOID: "warn", ESTOP: "bad" }[raw] || "";
+  setChip("cState", "Robot", label, s.link_ok ? stCls : "");
+
+  setChip("cGps", "GPS", s.gps_fix ? "FIX" : "NO FIX", s.gps_fix ? "ok" : "warn");
+  if (t.dist !== undefined) setChip("cDist", "Obstacle", `${Math.round(t.dist)} cm`, t.dist < 25 ? "bad" : t.dist < 50 ? "warn" : "");
+  if (t.lux !== undefined) setChip("cLux", "Light", `${Math.round(t.lux)} lx`, "");
+
+  // rover on the map
+  if (s.gps_fix) {
+    const p = [t.lat, t.lon];
+    rover.setLatLng(p);
+    if (!roverShown) { rover.addTo(map); roverShown = true; map.setView(p, 19); }
+    else if (document.getElementById("follow").checked) map.panTo(p, { animate: false });
+    document.getElementById("coords").textContent = `${t.lat.toFixed(6)}, ${t.lon.toFixed(6)}`;
+    if (s.mission_id) {
+      const pts = track.getLatLngs();
+      const last = pts[pts.length - 1];
+      if (!last || last.distanceTo(p) > 0.3) track.addLatLng(p);   // add a point every ~30 cm
+    }
+  }
+
+  // mission
+  if (s.mission_id !== currentMission) {
+    currentMission = s.mission_id;
+    const btn = document.getElementById("missionBtn");
+    if (currentMission) {
+      btn.textContent = "End mission";
+      btn.classList.add("running");
+      track.setLatLngs([]);
+      loadTrack(currentMission);
+    } else {
+      btn.textContent = "Start mission";
+      btn.classList.remove("running");
+      document.getElementById("missionInfo").textContent = "No mission running.";
+    }
+  }
+
+  // camera
+  setChip("cCam", "Camera", s.camera_ok ? (s.camera === "demo" ? "DEMO" : "OK") : (s.camera === "off" ? "OFF" : "NONE"),
+          s.camera_ok ? "ok" : "warn");
+
+  // patrol
+  const p = s.patrol || {};
+  const pi = document.getElementById("patrolInfo");
+  if (s.mode === "AUTO") pi.textContent = `Patrolling: ${p.phase.toLowerCase()}, photo ${Math.min(p.stop + 1, p.stops)} of ${p.stops}`;
+  else if (p.phase === "DONE") pi.textContent = `Patrol finished: ${p.stops} photos. Tap End mission to analyze.`;
+  else pi.textContent = "";
+
+  // photos and analysis
+  if (s.mission_id) {
+    const lc = s.last_capture ? `, last ${s.last_capture.time}${s.last_capture.lat ? "" : " (no GPS)"}` : "";
+    document.getElementById("missionInfo").textContent = `Mission #${s.mission_id}: ${s.captures} photos${lc}`;
+  }
+  const a = s.analysis || {};
+  const ai = document.getElementById("analysisInfo");
+  if (a.state === "analyzing" || a.state === "loading models") ai.textContent = `AI analysis of mission #${a.mission_id}: ${a.done}/${a.total} photos…`;
+  else if (a.state === "done") ai.innerHTML = `AI analysis of mission #${a.mission_id} done. <a class="link" href="/results?m=${a.mission_id}">See results ›</a>`;
+  else if (a.state === "error") ai.textContent = `AI analysis error: ${a.error}`;
+  else ai.textContent = "";
+
+  // mode
+  document.getElementById("mManual").classList.toggle("active", s.mode === "MANUAL");
+  document.getElementById("mAuto").classList.toggle("active", s.mode === "AUTO");
+}
+
+async function loadTrack(id) {
+  const pts = await (await fetch(`/api/missions/${id}/track`)).json();
+  track.setLatLngs(pts.map(p => [p.lat, p.lon]));
+  const m = (await (await fetch("/api/missions")).json()).find(x => x.id === id);
+  if (m) document.getElementById("missionInfo").textContent = `#${m.id} ${m.name} — started ${m.started_at.slice(11)}`;
+}
+
+// ---------------- mission button ----------------
+document.getElementById("missionBtn").onclick = async () => {
+  if (currentMission) {
+    if (!confirm("End this mission?")) return;
+    await fetch("/api/mission/end", { method: "POST" });
+  } else {
+    await fetch("/api/mission/start", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({})
+    });
+  }
+};
+
+// ---------------- mode ----------------
+document.getElementById("mManual").onclick = () => { stopHold(); send({ type: "stop" }); };
+document.getElementById("mAuto").onclick = async () => {
+  const stops = parseInt(document.getElementById("pStops").value, 10) || 10;
+  const drive_s = parseFloat(document.getElementById("pDrive").value) || 3;
+  if (!confirm(`Start auto patrol: ${stops} photos, drive ${drive_s} s between photos?`)) return;
+  await fetch("/api/patrol/start", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stops, drive_s, speed: parseInt(speedEl.value, 10) }) });
+};
+
+// ---------------- photo + camera view ----------------
+document.getElementById("captureBtn").onclick = async () => {
+  const r = await fetch("/api/capture", { method: "POST" });
+  const j = await r.json();
+  if (!r.ok) alert(j.detail || "Photo failed");
+  else if (navigator.vibrate) navigator.vibrate(30);
+};
+let previewTimer = null;
+document.getElementById("previewOn").onchange = (e) => {
+  const img = document.getElementById("preview");
+  if (e.target.checked) {
+    img.style.display = "block";
+    const load = () => { img.src = "/api/camera/preview.jpg?t=" + Date.now(); };
+    load(); previewTimer = setInterval(load, 700);
+  } else {
+    clearInterval(previewTimer); img.style.display = "none";
+  }
+};
+
+// ---------------- hold to drive ----------------
+const speedEl = document.getElementById("speed");
+speedEl.oninput = () => document.getElementById("speedVal").textContent = speedEl.value;
+
+let holdTimer = null, heldBtn = null;
+
+function command(dir) {
+  const v = parseInt(speedEl.value, 10);
+  const turn = Math.round(v * 0.8);
+  return { fwd: [v, 0], back: [-v, 0], left: [0, -turn], right: [0, turn] }[dir];
+}
+
+function startHold(btn) {
+  stopHold(false);
+  heldBtn = btn; btn.classList.add("held");
+  if (navigator.vibrate) navigator.vibrate(15);
+  const tick = () => { const [t, s] = command(btn.dataset.dir); send({ type: "drive", throttle: t, steering: s }); };
+  tick();
+  holdTimer = setInterval(tick, 100);   // the rover stops 0.6 s after the last message
+}
+function stopHold(sendStop = true) {
+  if (holdTimer) clearInterval(holdTimer);
+  holdTimer = null;
+  if (heldBtn) heldBtn.classList.remove("held");
+  heldBtn = null;
+  if (sendStop) send({ type: "stop" });
+}
+
+document.querySelectorAll("#pad button[data-dir]").forEach((btn) => {
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); btn.setPointerCapture(e.pointerId); startHold(btn); });
+  btn.addEventListener("pointerup", () => stopHold());
+  btn.addEventListener("pointercancel", () => stopHold());
+  btn.addEventListener("lostpointercapture", () => { if (heldBtn === btn) stopHold(); });
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopHold(); });
+
+// keyboard for the laptop: arrows or WASD, space = stop
+const keyDir = { ArrowUp: "fwd", KeyW: "fwd", ArrowDown: "back", KeyS: "back",
+                 ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); stopHold(); return; }
+  const dir = keyDir[e.code];
+  if (!dir || e.repeat) return;
+  e.preventDefault();
+  startHold(document.querySelector(`#pad button[data-dir="${dir}"]`));
+});
+document.addEventListener("keyup", (e) => { if (keyDir[e.code]) stopHold(); });
+
+document.getElementById("stopBtn").onclick = () => { stopHold(); send({ type: "stop" }); if (navigator.vibrate) navigator.vibrate([40, 40, 40]); };
+
+setInterval(() => document.getElementById("clock").textContent = new Date().toLocaleTimeString(), 1000);
+connect();
+</script>
+</body>
+</html>

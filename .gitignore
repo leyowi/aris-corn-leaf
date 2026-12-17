@@ -39,3 +39,10 @@ docs/
 setup_structure.py
 
 deployment/bundle/
+
+# other docs
+Autonomous Robot Pinouts, Programming & Test Guide.md
+Schematic.pdf
+
+rover_data/
+rover.env
