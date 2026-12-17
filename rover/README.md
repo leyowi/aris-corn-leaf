@@ -32,7 +32,7 @@ On the Pi it normally runs as a service (`deployment/rover/setup_pi.sh`), with s
 | `camera.py` | webcam thread (usb), demo photos, preview |
 | `analysis.py` | runs the 3-stage pipeline on a mission's photos after it ends |
 | `db.py` | SQLite: missions, track points, captures, detections |
-| `server.py` | FastAPI app, REST API, WebSocket, offline map tile cache |
+| `server.py` | FastAPI app, REST API, WebSocket |
 | `static/` | controller and results pages (Leaflet served locally) |
 
 Data lives in `rover_data/` (ignored by git).

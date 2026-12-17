@@ -26,7 +26,6 @@ EDGE_DIR = PROJECT_ROOT / "deployment" / "edge_inference"
 DATA_DIR = PROJECT_ROOT / "rover_data"          # never goes to GitHub
 DB_PATH = DATA_DIR / "aris.db"
 PHOTOS_DIR = DATA_DIR / "photos"
-TILES_DIR = DATA_DIR / "tiles"                  # offline map cache
 
 # ---------- link to the ESP32 ----------
 LINK = os.getenv("ARIS_LINK", "sim").lower()
@@ -63,10 +62,6 @@ PREVIEW_WIDTH = 640
 # ---------- AI analysis after a mission ----------
 AI_FORMAT = os.getenv("ARIS_AI_FORMAT", "ncnn")   # ncnn is 2x faster on the Pi, onnx is the backup
 AI_THREADS = 4
-
-# ---------- map tiles ----------
-TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-TILE_USER_AGENT = "ARIS-corn-rover/1.0 (student research project; offline cache)"
 
 # ---------- simulator ----------
 SIM_START_LAT = float(os.getenv("ARIS_SIM_LAT", "14.5979"))   # Manila area

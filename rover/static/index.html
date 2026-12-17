@@ -126,10 +126,12 @@
 <script>
 // ---------------- map ----------------
 const map = L.map("map", { zoomControl: true }).setView([14.5979, 121.0108], 18);
-// Tiles come through the Pi, which keeps a copy, so places seen once work offline.
-L.tileLayer("/tiles/{z}/{x}/{y}.png", {
+// Street map from OpenStreetMap, loaded by the browser when the phone has internet.
+// Without internet the GPS path and markers still show on a plain background.
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 20, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors"
 }).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
 
 const roverIcon = L.divIcon({ className: "", html: '<div class="rover-dot"></div>', iconSize: [18, 18] });
 const rover = L.marker([0, 0], { icon: roverIcon });

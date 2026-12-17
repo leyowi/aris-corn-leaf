@@ -62,8 +62,9 @@ const COLORS = { "healthy": "#3cb950", "corn-rust": "#e66e28", "gray-leaf-spot":
                  "northern-corn-leaf-blight": "#dc3232", "none": "#6b7a73" };
 
 const map = L.map("map").setView([14.5979, 121.0108], 18);
-L.tileLayer("/tiles/{z}/{x}/{y}.png", { maxZoom: 20, maxNativeZoom: 19,
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 20, maxNativeZoom: 19,
   attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
 const layer = L.layerGroup().addTo(map);
 
 document.getElementById("legend").innerHTML = Object.keys(NAMES).concat(["none"]).map(k =>

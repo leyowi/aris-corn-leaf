@@ -12,13 +12,11 @@ On the Pi it starts by itself at boot (deployment/rover/aris-rover.service).
     /ws                       WebSocket: live status out, drive commands in
     /api/...                  REST API (see below)
     /photos/...               saved photos
-    /tiles/{z}/{x}/{y}.png    map tiles, cached for offline use
 """
 
 import asyncio
 import csv
 import io
-import urllib.request
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -42,7 +40,6 @@ state = {}
 @asynccontextmanager
 async def lifespan(app):
     config.PHOTOS_DIR.mkdir(parents=True, exist_ok=True)
-    config.TILES_DIR.mkdir(parents=True, exist_ok=True)
     db = Database()
     analyzer = Analyzer(db)
     camera = make_camera()
@@ -216,26 +213,6 @@ def api_export(mission_id: int):
                         l["class_name"], round(l["cls_prob"], 3)])
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="aris_mission_{mission_id}.csv"'})
-
-
-# ---------- map tiles (cached, so the map works offline later) ----------
-@app.get("/tiles/{z}/{x}/{y}.png")
-def tiles(z: int, x: int, y: int):
-    if not (0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
-        raise HTTPException(404)
-    path = config.TILES_DIR / str(z) / str(x) / f"{y}.png"
-    if path.exists():
-        return FileResponse(path, headers={"Cache-Control": "max-age=86400"})
-    try:
-        req = urllib.request.Request(config.TILE_URL.format(z=z, x=x, y=y),
-                                     headers={"User-Agent": config.TILE_USER_AGENT})
-        with urllib.request.urlopen(req, timeout=4) as r:
-            data = r.read()
-    except Exception:
-        raise HTTPException(404, "Tile not cached and no internet")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return Response(data, media_type="image/png")
 
 
 # ---------- WebSocket: the phone controller ----------
