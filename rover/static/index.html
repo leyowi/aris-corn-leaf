@@ -125,17 +125,17 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script>
 // ---------------- map ----------------
-const map = L.map("map", { zoomControl: true }).setView([14.5979, 121.0108], 18);
+const map = L.map("map", { zoomControl: true, maxZoom: 22 }).setView([14.5979, 121.0108], 18);
 // Street map from OpenStreetMap, loaded by the browser when the phone has internet.
 // Without internet the GPS path and markers still show on a plain background.
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 20, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+  maxZoom: 22, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors"
 }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 
 const roverIcon = L.divIcon({ className: "", html: '<div class="rover-dot"></div>', iconSize: [18, 18] });
 const rover = L.marker([0, 0], { icon: roverIcon });
-const track = L.polyline([], { color: "#e0a23a", weight: 4 }).addTo(map);
+const track = L.polyline([], { color: "#e0a23a", weight: 5 }).addTo(map);
 let roverShown = false;
 
 // ---------------- websocket ----------------
@@ -179,7 +179,7 @@ function render(s) {
   if (s.gps_fix) {
     const p = [t.lat, t.lon];
     rover.setLatLng(p);
-    if (!roverShown) { rover.addTo(map); roverShown = true; map.setView(p, 19); }
+    if (!roverShown) { rover.addTo(map); roverShown = true; map.setView(p, 21); }
     else if (document.getElementById("follow").checked) map.panTo(p, { animate: false });
     document.getElementById("coords").textContent = `${t.lat.toFixed(6)}, ${t.lon.toFixed(6)}`;
     if (s.mission_id) {

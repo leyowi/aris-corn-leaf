@@ -61,8 +61,8 @@ const NAMES = { "healthy": "Healthy", "corn-rust": "Common rust", "gray-leaf-spo
 const COLORS = { "healthy": "#3cb950", "corn-rust": "#e66e28", "gray-leaf-spot": "#c8c8c8",
                  "northern-corn-leaf-blight": "#dc3232", "none": "#6b7a73" };
 
-const map = L.map("map").setView([14.5979, 121.0108], 18);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 20, maxNativeZoom: 19,
+const map = L.map("map", { maxZoom: 22 }).setView([14.5979, 121.0108], 18);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 22, maxNativeZoom: 19,
   attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
 const layer = L.layerGroup().addTo(map);
@@ -120,7 +120,7 @@ async function loadResults(id) {
   const bounds = [];
   if (r.track.length) {
     const line = r.track.map(p => [p.lat, p.lon]);
-    L.polyline(line, { color: "#e0a23a", weight: 3, opacity: .8 }).addTo(layer);
+    L.polyline(line, { color: "#e0a23a", weight: 5, opacity: .9 }).addTo(layer);
     bounds.push(...line);
   }
   r.captures.forEach((c, i) => {
@@ -131,7 +131,7 @@ async function loadResults(id) {
     mk.bindPopup(`<b>Photo ${i + 1}</b><br>${summary(c)}<br><img src="${c.annotated_url || c.photo_url}" style="width:200px;margin-top:4px">`);
     bounds.push([c.lat, c.lon]);
   });
-  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 19 });
+  if (bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 21 });
 
   // photos
   document.getElementById("photos").innerHTML = r.captures.map((c, i) => `
