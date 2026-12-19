@@ -17,6 +17,8 @@
  *   3. AVOID     obstacle < 25 cm and moving forward -> pivot away
  *   4. AUTO      follow the Pi's throttle / steering
  *
+ * Serial Monitor (115200 baud): "ARIS rover ready." at start, then "ARIS running | ..." every 2 s.
+ *
  * Arduino IDE: board "ESP32S3 Dev Module", Flash 16MB, Partition "16M Flash (3MB APP/9.9MB FATFS)",
  * PSRAM "Disabled" (GPIO37 is wired to the GPS SDA line; PSRAM is not needed).
  * Libraries: ESP32Servo, Adafruit VEML7700 Library, TinyGPSPlus, ArduinoJson (7.x)
@@ -92,7 +94,8 @@ bool gpsBaudLocked = false;
 String currentState = "FAILSAFE";
 int cmdThrottle = 0, cmdSteering = 0, cmdServo = -1;
 int servoAngle = 90, servoDir = 1;
-unsigned long lastCommandTime = 0, lastSensorTime = 0, lastTelemetryTime = 0;
+unsigned long lastCommandTime = 0, lastSensorTime = 0, lastTelemetryTime = 0, lastStatusPrint = 0;
+bool everHeardPi = false;
 
 // ================= MOTORS (DRV8871 skid steer) =================
 void writeMotor(int in1, int in2, int pwm) {
@@ -156,6 +159,7 @@ bool handleCommand(const char* text) {
     return false;
   }
   lastCommandTime = millis();
+  everHeardPi = true;
   const char* cmd = doc["cmd"] | "STOP";
   if (strcmp(cmd, "MOVE") == 0) {
     cmdThrottle = doc["throttle"] | 0;
@@ -227,7 +231,9 @@ void sendTelemetry() {
 
 // ================= SETUP & LOOP =================
 void setup() {
-  Serial.begin(115200);               // USB debug messages
+  Serial.begin(115200);               // USB debug messages (Serial Monitor)
+  unsigned long waitStart = millis();  // give the Serial Monitor up to 2 s to connect,
+  while (!Serial && millis() - waitStart < 2000) delay(10);  // so the first message is not lost
   pinMode(M_EN_PIN, INPUT);
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
@@ -290,6 +296,19 @@ void loop() {
   } else {
     currentState = "AUTO";
     driveRobot(cmdThrottle, cmdSteering);
+  }
+
+  // a status line in the Serial Monitor every 2 s, to check the robot without the dashboard
+  if (now - lastStatusPrint >= 2000) {
+    lastStatusPrint = now;
+    if (Serial) {
+      Serial.printf("ARIS running | state %s | Pi commands: %s | GPS %s, %d satellites | obstacle %.0f cm\n",
+                    currentState.c_str(),
+                    (now - lastCommandTime < 1000) ? "YES" : (everHeardPi ? "lost" : "none yet"),
+                    (gpsLat != 0.0) ? "FIX" : "no fix",
+                    gps.satellites.isValid() ? (int)gps.satellites.value() : 0,
+                    distanceCm);
+    }
   }
 
   if (now - lastTelemetryTime >= 100) {
