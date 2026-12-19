@@ -176,6 +176,7 @@ class RoverController:
             return {
                 "link": self.link.name,
                 "link_ok": age is not None and age < config.LINK_LOST_S,
+                "link_quality": self.link.quality() if hasattr(self.link, "quality") else None,
                 "telemetry_age": None if age is None else round(age, 2),
                 "telemetry": tel,
                 "gps_fix": bool(tel.get("lat")) and bool(tel.get("lon")),
@@ -239,7 +240,8 @@ class RoverController:
             messages = self.link.read()
             if messages:
                 with self.lock:
-                    self.telemetry = messages[-1]
+                    for m in messages:   # merge: a damaged line only updates the fields it has
+                        self.telemetry.update({k: v for k, v in m.items() if k != "_partial"})
                     self.telemetry_time = time.time()
 
             if photo_due:

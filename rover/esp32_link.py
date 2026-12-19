@@ -14,11 +14,16 @@ The message format is the one from the PCB engineer's guide.
 
 import json
 import math
+import re
 import random
 import socket
 import time
 
 from rover import config
+
+# "key":number pairs, used to recover the end of a damaged line
+FIELD_RE = re.compile(rb'"(dist|angle|lux|lat|lon|fix|sats|estop)":(-?\d+(?:\.\d+)?)')
+INT_FIELDS = {"angle", "fix", "sats", "estop"}
 
 
 class SimLink:
@@ -140,6 +145,8 @@ class SerialLink:
         self.port = None
         self.buffer = b""
         self.next_try = 0.0
+        self.full = 0       # complete messages received
+        self.partial = 0    # messages that arrived with their start missing
 
     @staticmethod
     def find_port():
@@ -198,15 +205,32 @@ class SerialLink:
         while b"\n" in self.buffer:
             line, self.buffer = self.buffer.split(b"\n", 1)
             line = line.strip()
-            if not line.startswith(b"{"):
-                continue  # debug prints from the ESP32
-            try:
-                out.append(json.loads(line.decode()))
-            except (ValueError, UnicodeDecodeError):
-                pass
+            if not line:
+                continue
+            msg = None
+            if line.startswith(b"{"):
+                try:
+                    msg = json.loads(line.decode())
+                    self.full += 1
+                except (ValueError, UnicodeDecodeError):
+                    msg = None
+            if msg is None:
+                # A line whose start was lost (noisy wire): keep the fields that
+                # arrived complete, e.g. "lat":14.5,"estop":0
+                fields = {k.decode(): float(v) for k, v in FIELD_RE.findall(line)}
+                if not fields:
+                    continue
+                msg = {k: (int(v) if k in INT_FIELDS else v) for k, v in fields.items()}
+                msg["_partial"] = True
+                self.partial += 1
+            out.append(msg)
         if len(self.buffer) > 8192:  # garbage with no newline
             self.buffer = b""
         return out
+
+    def quality(self):
+        total = self.full + self.partial
+        return None if total == 0 else round(100 * self.full / total)
 
     def close(self):
         if self.ser is not None:
