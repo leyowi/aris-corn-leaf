@@ -147,6 +147,9 @@ class SerialLink:
         self.next_try = 0.0
         self.full = 0       # complete messages received
         self.partial = 0    # messages that arrived with their start missing
+        self.opened_at = 0.0
+        self.last_good = 0.0
+        self.reopens = 0
 
     @staticmethod
     def find_port():
@@ -170,6 +173,7 @@ class SerialLink:
             self.ser = serial.Serial(port, self.baud, timeout=0, write_timeout=0.2)
             self.port = port
             self.buffer = b""
+            self.opened_at = time.time()
             print(f"[link] serial open {port} @ {self.baud}")
             return True
         except Exception as e:
@@ -226,6 +230,17 @@ class SerialLink:
             out.append(msg)
         if len(self.buffer) > 8192:  # garbage with no newline
             self.buffer = b""
+        now = time.time()
+        if out:
+            self.last_good = now
+        elif now - max(self.opened_at, self.last_good) > 3.0:
+            # Port open but nothing usable for 3 s: another program may have changed
+            # the port settings (for example at boot). Close and open it again,
+            # which sets 115200 baud again.
+            self.reopens += 1
+            print(f"[link] no valid data for 3 s, reopening the port (#{self.reopens})")
+            self._drop()
+            self.next_try = 0.0
         return out
 
     def quality(self):

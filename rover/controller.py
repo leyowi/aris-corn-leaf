@@ -177,6 +177,7 @@ class RoverController:
                 "link": self.link.name,
                 "link_ok": age is not None and age < config.LINK_LOST_S,
                 "link_quality": self.link.quality() if hasattr(self.link, "quality") else None,
+                "link_reopens": getattr(self.link, "reopens", 0),
                 "telemetry_age": None if age is None else round(age, 2),
                 "telemetry": tel,
                 "gps_fix": bool(tel.get("lat")) and bool(tel.get("lon")),
