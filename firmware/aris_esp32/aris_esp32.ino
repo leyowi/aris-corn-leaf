@@ -21,14 +21,18 @@
  *
  * Arduino IDE: board "ESP32S3 Dev Module", Flash 16MB, Partition "16M Flash (3MB APP/9.9MB FATFS)",
  * PSRAM "Disabled" (GPIO37 is wired to the GPS SDA line; PSRAM is not needed).
- * Libraries: ESP32Servo, Adafruit VEML7700 Library, TinyGPSPlus, ArduinoJson (7.x)
+ * Libraries: Adafruit VEML7700 Library, TinyGPSPlus, ArduinoJson (7.x). ESP32Servo is no longer needed.
+ *
+ * v1.2: the ESP32-S3 has only 8 PWM (LEDC) channels. The 8 motor pins used all of them, so the
+ * servo took over a motor's channel and that motor kept running ("stuck forward", STOP not working).
+ * Now both motors of a side share channels (they always get the same command): 4 motor channels,
+ * and the servo gets its own channel 4.
  */
 
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <ArduinoJson.h>
-#include <ESP32Servo.h>
 #include <Wire.h>
 #include <Adafruit_VEML7700.h>
 #include <TinyGPS++.h>
@@ -79,7 +83,6 @@ HardwareSerial gpsSerial(2);
 char lineBuf[256];
 size_t lineLen = 0;
 
-Servo radarServo;
 Adafruit_VEML7700 veml;
 TinyGPSPlus gps;
 
@@ -98,20 +101,44 @@ unsigned long lastCommandTime = 0, lastSensorTime = 0, lastTelemetryTime = 0, la
 bool everHeardPi = false;
 
 // ================= MOTORS (DRV8871 skid steer) =================
-void writeMotor(int in1, int in2, int pwm) {
+// PWM channels (the ESP32-S3 has 8). Left motors share channels 0/1, right motors 2/3.
+#define CH_LEFT_IN1   0
+#define CH_LEFT_IN2   1
+#define CH_RIGHT_IN1  2
+#define CH_RIGHT_IN2  3
+#define CH_SERVO      4
+const int MOTOR_PWM_FREQ = 1000, MOTOR_PWM_RES = 8;     // 0..255
+const int SERVO_PWM_FREQ = 50,   SERVO_PWM_RES = 14;    // 20 ms period, 0..16383
+bool pwmOk = true;
+
+void attachPwm(int pin, int freq, int res, int channel) {
+  if (!ledcAttachChannel(pin, freq, res, channel)) {
+    pwmOk = false;
+    if (Serial) Serial.printf("[PWM] ERROR: pin %d could not use channel %d\n", pin, channel);
+  }
+  ledcWrite(pin, 0);
+}
+
+// one side = two motors driven together; writing one pin sets its whole channel
+void writeSide(int pinIn1, int pinIn2, int pwm) {
   pwm = constrain(pwm, -255, 255);
-  if (pwm > 0)      { ledcWrite(in1, pwm); ledcWrite(in2, 0); }
-  else if (pwm < 0) { ledcWrite(in1, 0);   ledcWrite(in2, -pwm); }
-  else              { ledcWrite(in1, 0);   ledcWrite(in2, 0); }
+  if (pwm > 0)      { ledcWrite(pinIn1, pwm); ledcWrite(pinIn2, 0); }
+  else if (pwm < 0) { ledcWrite(pinIn1, 0);   ledcWrite(pinIn2, -pwm); }
+  else              { ledcWrite(pinIn1, 0);   ledcWrite(pinIn2, 0); }
 }
 
 void driveRobot(int throttle, int steering) {
   int leftPWM  = constrain(throttle + steering, -255, 255) * LEFT_SIDE_DIR;
   int rightPWM = constrain(throttle - steering, -255, 255) * RIGHT_SIDE_DIR;
-  writeMotor(M1_IN1, M1_IN2, leftPWM);
-  writeMotor(M2_IN1, M2_IN2, leftPWM);
-  writeMotor(M3_IN1, M3_IN2, rightPWM);
-  writeMotor(M4_IN1, M4_IN2, rightPWM);
+  writeSide(M1_IN1, M1_IN2, leftPWM);    // also drives M2 (same channels)
+  writeSide(M3_IN1, M3_IN2, rightPWM);   // also drives M4
+}
+
+void servoWrite(int angle) {
+  angle = constrain(angle, 0, 180);
+  uint32_t us = 500 + (uint32_t)angle * (2400 - 500) / 180;          // 500..2400 us pulse
+  uint32_t duty = us * ((1UL << SERVO_PWM_RES) - 1) / 20000UL;         // of a 20 ms period
+  ledcWrite(SERVO_PIN, duty);
 }
 
 void stopAllMotors() { driveRobot(0, 0); }
@@ -133,12 +160,12 @@ void readGps() {
   if (!gpsBaudLocked) {
     if (gps.passedChecksum() > 0) {
       gpsBaudLocked = true;
-      Serial.printf("[GPS] baud %ld OK\n", GPS_BAUDS[gpsBaudIdx]);
+      if (Serial) Serial.printf("[GPS] baud %ld OK\n", GPS_BAUDS[gpsBaudIdx]);
     } else if (millis() - gpsBaudStart > 3000) {
       gpsBaudIdx = (gpsBaudIdx + 1) % 2;
       gpsSerial.updateBaudRate(GPS_BAUDS[gpsBaudIdx]);
       gpsBaudStart = millis();
-      Serial.printf("[GPS] trying baud %ld\n", GPS_BAUDS[gpsBaudIdx]);
+      if (Serial) Serial.printf("[GPS] trying baud %ld\n", GPS_BAUDS[gpsBaudIdx]);
     }
   }
 
@@ -239,13 +266,18 @@ void setup() {
   pinMode(ECHO_PIN, INPUT);
   digitalWrite(TRIG_PIN, LOW);
 
-  int pins[8] = {M1_IN1, M1_IN2, M2_IN1, M2_IN2, M3_IN1, M3_IN2, M4_IN1, M4_IN2};
-  for (int i = 0; i < 8; i++) { ledcAttach(pins[i], 1000, 8); ledcWrite(pins[i], 0); }
+  attachPwm(M1_IN1, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_LEFT_IN1);
+  attachPwm(M2_IN1, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_LEFT_IN1);
+  attachPwm(M1_IN2, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_LEFT_IN2);
+  attachPwm(M2_IN2, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_LEFT_IN2);
+  attachPwm(M3_IN1, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_RIGHT_IN1);
+  attachPwm(M4_IN1, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_RIGHT_IN1);
+  attachPwm(M3_IN2, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_RIGHT_IN2);
+  attachPwm(M4_IN2, MOTOR_PWM_FREQ, MOTOR_PWM_RES, CH_RIGHT_IN2);
   stopAllMotors();
 
-  radarServo.setPeriodHertz(50);
-  radarServo.attach(SERVO_PIN, 500, 2400);
-  radarServo.write(90);
+  attachPwm(SERVO_PIN, SERVO_PWM_FREQ, SERVO_PWM_RES, CH_SERVO);
+  servoWrite(90);
 
   Wire.begin(VEML_SDA_PIN, VEML_SCL_PIN);
   vemlReady = veml.begin(&Wire);
@@ -259,7 +291,8 @@ void setup() {
   WiFi.setSleep(false);
   udp.begin(UDP_PORT);
 
-  Serial.printf("ARIS rover ready. Serial link on GPIO%d/%d, Wi-Fi %s. Light sensor: %s\n",
+  if (Serial) Serial.printf("ARIS rover ready (v1.2). PWM: %s. Serial link on GPIO%d/%d, Wi-Fi %s. Light sensor: %s\n",
+                pwmOk ? "OK" : "ERROR",
                 PI_RX_PIN, PI_TX_PIN, AP_SSID, vemlReady ? "OK" : "missing");
 }
 
@@ -279,7 +312,7 @@ void loop() {
       if (servoAngle >= 150) { servoAngle = 150; servoDir = -1; }
       if (servoAngle <= 30)  { servoAngle = 30;  servoDir = 1; }
     }
-    radarServo.write(servoAngle);
+    servoWrite(servoAngle);
     distanceCm = readUltrasonic();
     if (vemlReady) luxValue = veml.readLux();
   }
@@ -302,7 +335,8 @@ void loop() {
   if (now - lastStatusPrint >= 2000) {
     lastStatusPrint = now;
     if (Serial) {
-      Serial.printf("ARIS running | state %s | Pi commands: %s | GPS %s, %d satellites | obstacle %.0f cm\n",
+      Serial.printf("ARIS running | PWM %s | state %s | Pi commands: %s | GPS %s, %d satellites | obstacle %.0f cm\n",
+                    pwmOk ? "OK" : "ERROR",
                     currentState.c_str(),
                     (now - lastCommandTime < 1000) ? "YES" : (everHeardPi ? "lost" : "none yet"),
                     (gpsLat != 0.0) ? "FIX" : "no fix",
